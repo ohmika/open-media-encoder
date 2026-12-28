@@ -1,0 +1,56 @@
+name: macOS Intel build
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+env:
+  QT_VERSION: '6.10.2'
+  OME_REQUIRE_ALL_TESTS: '1'
+  MACOSX_DEPLOYMENT_TARGET: '13.0'
+jobs:
+  macos-intel:
+    name: macOS Intel (Ventura)
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: mac
+          target: desktop
+          arch: clang_64
+          aqtversion: '==3.3.*'
+          cache: true
+      - name: Install Ninja
+        run: brew install ninja
+      - name: Fetch FFmpeg
+        run: ./scripts/fetch-ffmpeg.sh
+      - name: Build whisper.cpp
+        run: ./scripts/fetch-whisper.sh
+      - name: Fetch test data
+        run: ./scripts/fetch-test-data.sh
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 -DCMAKE_OSX_ARCHITECTURES=x86_64
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Test
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ctest --test-dir build --output-on-failure
+      - name: Package app
+        run: |
+          APP=$(find build -maxdepth 3 -name "*.app" | head -1)
+          echo "APP=$APP"
+          test -n "$APP"
+          "$QT_ROOT_DIR/bin/macdeployqt" "$APP" -verbose=1 || macdeployqt "$APP" -verbose=1
+          codesign --force --deep --sign - "$APP"
+          ditto -c -k --keepParent "$APP" OpenMediaEncoder-macOS-Intel.zip
+          ls -lh OpenMediaEncoder-macOS-Intel.zip
+      - uses: actions/upload-artifact@v6
+        with:
+          name: OpenMediaEncoder-macOS-Intel
+          path: OpenMediaEncoder-macOS-Intel.zip
